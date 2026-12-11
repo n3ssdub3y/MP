@@ -125,7 +125,7 @@ Note: Arizona's grid has much higher carbon intensity than California's, so abso
 - New evals: ep 50 = -552.4 (Queue 13.53M, Dropped 9,504) · ep 75 = **-220.4 (Queue 11.47M, Dropped 2,925), best so far, weights saved**. Eval Energy ~308, CO2 ~181k
 - Interpretation: HAPPO is roughly 5–10 episodes behind MAPPO in the early phase. Its training-queue peak and reward low both came about 10 episodes later, and its training reward is still recovering (~61 average vs MAPPO's ~107 over the same window). On the eval side, HAPPO's ep 75 eval is the first in either Arizona run to cut into the backlog: 11.5M queued (down from 13.5M) and dropped tasks down by 70% (2.9k vs ~9.5k). MAPPO's ep 75 eval was still fully stuck (13.4M, 8.8k dropped). So the greedy policy may be pulling out of "defer everything" slightly earlier, even though the stochastic training policy is a bit behind. In CA, both algorithms turned positive at exactly 409,600 steps (ep 100). The ep 100 eval, due in about 3 minutes, will show whether Arizona HAPPO matches that.
 
-> **Note (00:05): California fixed-day evaluation done** (`eval_fixed_days.py`, 10 identical start days per policy, best checkpoints; results in `results/fixed_day_eval_ca.txt` / `.csv`).
+> **[SUPERSEDED — see "Fixed-day evaluation (corrected)" at the end. This run reused one env across policies, so each policy inherited the previous one's CRAC setpoint.]** **Note (00:05): California fixed-day evaluation done** (`eval_fixed_days.py`, 10 identical start days per policy, best checkpoints; results in `results/fixed_day_eval_ca.txt` / `.csv`).
 >
 > | CA policy | Reward (mean ± sd) | vs do-nothing (wins /10) | CO2 vs do-nothing | Energy | Queue / Dropped |
 > |---|---|---|---|---|---|
@@ -158,3 +158,118 @@ Note: Arizona's grid has much higher carbon intensity than California's, so abso
 - Tasks in Queue 181,120 (was 175,752). It jumped to **436k at ep 215**, more than double MAPPO's peak in this window (176k), and has eased back since · Dropped 0
 - New evals: ep 225 = +284.8 (Queue 12.0k) · ep 250 = +391.5 (Queue **0**). Dropped 0; eval Energy ~309, CO2 ~180.5–180.9k. Best is still +409.7 (ep 200)
 - Interpretation: HAPPO's training policy went through a sharper bout of over-deferral than MAPPO's at this stage. Its queue more than doubled in two readings (176k → 349k → 436k) and training reward dipped. But it corrected on its own: the queue was back to ~180k by ep 255, and the eval policy, after a small 10–12k queue at ep 200/225, was fully clear again by ep 250. MAPPO's eval queue stayed at 0 through ep 250 and only started drifting at ep 275. So HAPPO showed the first warning sign earlier but has recovered from it, which fits the CA finding that HAPPO's late drift was milder. Eval rewards (+285, +391) are level with MAPPO's at the same steps (+328, +450) once the ±400 start-day noise is considered. Eval CO2 and energy are identical for the two algorithms (~180.5k, ~309).
+
+## HAPPO — 00:44 (Report #13)
+- Progress: updates 315/488, timesteps 1,290,240 / 2,000,000 (65%), FPS ~267, ETA ~01:28
+- Train avg episode reward: 131.7 at ep 315 (one low reading; was 302.8). The last 11 readings (ep 265–315) range from 132 to 349 and average **~268** (was ~236). MAPPO averaged ~252 over the same window
+- Avg step reward: 0.209 (range 0.10–0.41)
+- Net Energy 308.751 (was 309.767) · CO2 188,561 (was 179,020; range 177k–191k) · Water 5,839,050 (flat). All within their normal ranges
+- Tasks in Queue 178,918 (was 181,120). Steady at 119k–179k. MAPPO's was climbing to 270k over the same steps · Dropped 0
+- New evals: ep 275 = **+467.6 (Queue 0, Dropped 0), best so far, weights saved** · ep 300 = +459.5 (Queue 0). Eval Energy ~306.3–306.9, CO2 ~179.3–179.6k
+- Interpretation: This is where the two Arizona runs start to separate. At ep 275–300, MAPPO's eval queue had just left 0 (12.6k, then 19.7k) and its training queue was rising steadily. **This was the start of its late over-deferral drift.** At the same steps HAPPO's eval policy clears everything, and its training queue is flat at about two-thirds of MAPPO's. HAPPO's two latest evals are its best and are above MAPPO's at the same steps (+468/+460 vs +357/+442), though by less than the ±400 start-day noise, so the queue is the more trustworthy signal. Eval CO2 has edged down slightly (179.3k vs ~180.5k in Report #12), the first small move in CO2 in either Arizona run. This matches CA, where HAPPO's drift started later (ep 375 vs ep 300) and was smaller. The remaining 35% will show whether HAPPO avoids the drift or only delays it.
+
+## HAPPO — 00:59 (Report #14)
+- Progress: updates 365/488, timesteps 1,495,040 / 2,000,000 (75%), FPS ~262, ETA ~01:31
+- Train avg episode reward: 230.2 at ep 365 (was 131.7). The last 10 readings (ep 320–365) range from 163 to 361 and average **~264** (was ~268), so it is flat. MAPPO averaged ~210 over the matching window
+- Avg step reward: 0.331 (range 0.06–0.40)
+- Net Energy 304.868 (was 308.751) · CO2 177,515 (was 188,561) · Water 5,754,789 (flat). All within their normal ranges
+- Tasks in Queue 177,142 (was 178,918). It reached 293k at ep 355 and has eased back. MAPPO's peaked at 453k over the same steps · Dropped 0
+- New evals: ep 325 = +248.9 (Queue **0**) · ep 350 = **+470.7 (Queue 0, Dropped 0), best so far, weights saved**. Eval Energy ~307–309, CO2 ~180.9k
+- Interpretation: HAPPO is still free of the late drift that hit MAPPO. Its eval queue has been **0 for six evals in a row** (ep 250–350), while MAPPO's was non-zero from ep 275 on (3.2k and 2.3k at ep 325/350, rising to 67k by ep 375). HAPPO's training queue has risen too, to ~180–290k, but it keeps coming back down and has stayed well below MAPPO's 453k peak. Eval reward keeps swinging (249 → 471), which is what start-day noise looks like. The ep 350 new best is a fourth checkpoint save since ep 200, so HAPPO's best weights are being updated late in training, unlike MAPPO's, which stopped improving at ep 125. The eval CO2 dip seen in Report #13 has not held (back to ~180.9k), so neither algorithm is cutting carbon further on this measure. About 30 minutes remain, and the fixed-day evaluation will run right after.
+
+## HAPPO — 01:14 (Report #15)
+- Progress: updates 425/488, timesteps 1,740,800 / 2,000,000 (87%), FPS ~261, ETA ~01:31
+- Train avg episode reward: 417.8 at ep 425 (was 230.2). The last 12 readings (ep 370–425) range from 84 to 418 and average **~274** (was ~264), so it is flat to slightly up. MAPPO averaged ~270 over the matching window
+- Avg step reward: 0.155 (range 0.08–0.35)
+- Net Energy 311.428 (was 304.868) · CO2 192,469 (was 177,515; range 170k–192k) · Water 5,709,029 (flat). All within their normal ranges
+- Tasks in Queue 136,858 (was 177,142). It has **fallen** over this window and is steady at 102k–153k. MAPPO's was 100k–275k at these steps · Dropped 0
+- New evals: ep 375 = +409.5 (Queue **0**) · ep 400 = +438.2 (Queue **0**). Dropped 0; eval Energy ~306–307, CO2 ~179.9–180.8k. Best is still +470.7 (ep 350)
+- Interpretation: **This is the clearest difference between the two Arizona runs.** At ep 375 and 400, MAPPO's eval queue had grown to 67k and then 326k, and its eval reward was sliding (380 → 322). At the same steps HAPPO's eval queue is still 0, now **eight evals in a row** (ep 250–400), and its eval reward is holding at +410 to +440. HAPPO's training queue is actually lower now than in Report #14, so there is no sign of the late drift returning. This is a stronger version of the CA result, where HAPPO's drift came later and was smaller. In Arizona, so far, it has not appeared at all. Eval CO2 and energy are still essentially identical for the two algorithms, so HAPPO's advantage is that it keeps clearing the work, not that it cuts more carbon. Three evals remain (ep 425, 450, 475), and training ends in ~17 minutes.
+
+## HAPPO — 01:29 (Report #16)
+- Progress: updates 475/488, timesteps 1,945,600 / 2,000,000 (97%), FPS ~258, ETA ~01:34 (after the final eval)
+- Train avg episode reward: 118.3 at ep 475 (was 417.8). The last 10 readings (ep 430–475) range from 118 to 302 and average **~197** (was ~274). This is the lowest window since ep 100, and MAPPO averaged ~236 over its final window
+- Avg step reward: 0.260 (range -0.01 to 0.30; two near-zero readings at ep 450/455)
+- Net Energy 305.462 (was 311.428) · CO2 179,015 (was 192,469) · Water 5,784,397 (flat). All within their normal ranges
+- Tasks in Queue **620,512** (was 136,858). It has risen in every reading since ep 435: 140k → 187k → 392k → 410k → 464k → 536k → 590k → 621k. This is the highest since ep 115, and above MAPPO's late peak (453k) · Dropped 0
+- New evals: ep 425 = +355.2 (Queue 0) · ep 450 = +281.0 (Queue **2.0k**). Dropped 0; eval Energy ~308–309, CO2 ~180.4–181.8k. Best is still **+470.7 (ep 350)**; the saved `models/` files date from 00:54, confirming that checkpoint
+- Interpretation: **HAPPO's late drift has arrived after all, just later than MAPPO's.** For ~175 episodes HAPPO's training queue stayed at 100k–290k. Over the last 40 episodes it quadrupled to 621k, and training reward fell to its lowest level since the early phase. The eval policy is only starting to show it (2.0k queued at ep 450, the first non-zero since ep 225), whereas MAPPO's eval queue was 326k–544k over its last four evals. So Arizona repeats the CA pattern: HAPPO's drift starts later and has less effect on the deterministic policy, but neither algorithm fully avoids it. This again shows why the best checkpoint (ep 350), not the final weights, should be used. The final eval at ep 475 and the end of training are due in ~5 minutes. The HAPPO summary, the fixed-day evaluation and the final comparison will follow in the next report.
+
+## HAPPO — 01:44 (Report #17, final)
+- **Finished at ~01:34** (updates 488/488, 2,000,000 timesteps). Wall-clock time was ~2h11m at an average of ~265 FPS (MAPPO: ~2h02m)
+- Last training readings (ep 480–485): 236.0, 257.2 · Avg step reward 0.235
+- Net Energy 309.501 · CO2 183,374 · Water 5,735,078 · Tasks in Queue 395,958 (down from the 621k peak at ep 475) · Dropped 0
+- Final eval: ep 475 = **+400.9 (Queue 42.9k, Dropped 0)**, Energy 308.3, CO2 179.9k
+
+### HAPPO Arizona summary
+| Metric | Value |
+|---|---|
+| Best eval (saved checkpoint) | **+470.7 at ep 350** (1.43M steps): Queue 0, Dropped 0, Energy 307.4, CO2 180.9k |
+| Final eval (ep 475) | +400.9: Queue 42.9k, Dropped 0, Energy 308.3, CO2 179.9k |
+| First eval with 0 dropped | ep 100 (409,600 steps); first positive eval at ep 125 (512k) |
+| Mean of evals from ep 125 on (15) | +381.1 |
+| Mean of second-half evals (1.0M–2M, 10) | +392.3 |
+| Last-5 eval mean (range) | +377.0 (281–438) |
+| Eval queue = 0 streak | ep 250–425 (8 evals). Non-zero only at ep 200/225 (10–12k) and ep 450/475 (2k, 43k) |
+| Tasks dropped after ep 75 | 0 |
+
+- Interpretation: HAPPO's learning curve in Arizona matched MAPPO's for the first ~250 episodes: the same "defer everything" start and the same 409,600-step point at which drops reached 0. HAPPO then held its fully-clearing eval policy far longer. The late over-deferral drift showed up in its training queue only in the last ~40 episodes and barely reached the eval policy (43k queued at the end vs MAPPO's 544k). Its best checkpoint came late (ep 350) and kept being updated (saves at ep 200, 275 and 350), while MAPPO's best was at ep 125.
+
+---
+
+## Final comparison: MAPPO vs HAPPO, Arizona (training-time evals)
+
+| Metric | MAPPO | HAPPO | Better |
+|---|---|---|---|
+| **Best eval reward (saved checkpoint)** | **+489.4** (ep 125) | +470.7 (ep 350) | MAPPO, within noise |
+| Best-checkpoint Queue / Dropped | 0 / 0 | 0 / 0 | tie |
+| **Final eval reward** (ep 475) | +286.1 | **+400.9** | HAPPO |
+| Final Energy / CO2 | 308.8 / 181.1k | 308.3 / 179.9k | ≈ tie |
+| Final Queue / Dropped | 543.6k / 0 | **42.9k** / 0 | HAPPO |
+| Last-5 eval mean (range) | +322.5 (278–380) | **+377.0** (281–438) | HAPPO |
+| Mean of evals from ep 125 on (15 each) | +363.5 | **+381.1** | HAPPO, +5% |
+| Mean of second-half evals (1.0M–2M, 10 each) | +363.8 | **+392.3** | HAPPO, +8% |
+| Head-to-head wins at matching steps (19 evals) | 8 | **11** | HAPPO, narrowly |
+| First eval with 0 dropped | 409,600 | 409,600 | tie |
+| First positive eval | **409,600** | 512,000 | MAPPO |
+| Late eval-queue drift | starts ep 275, peaks 544k | **starts ep 450, peaks 43k** | HAPPO |
+| Tasks dropped (after ep 75) | 0 | 0 | tie |
+| Wall-clock for 2M steps | 2h02m | 2h11m | ≈ tie |
+
+**Eval reward at matching step counts**
+
+| Steps | 102k | 205k | 307k | 410k | 512k | 614k | 717k | 819k | 922k | 1.02M | 1.13M | 1.23M | 1.33M | 1.43M | 1.54M | 1.64M | 1.74M | 1.84M | 1.95M |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| MAPPO | -516 | **-479** | -490 | **115** | **489** | 193 | **396** | 408 | **328** | **450** | 357 | 442 | **432** | 345 | 380 | 322 | 278 | **347** | 286 |
+| HAPPO | **-262** | -552 | **-220** | -37 | 347 | **408** | 344 | **410** | 285 | 391 | **468** | **460** | 249 | **471** | **410** | **438** | **355** | 281 | **401** |
+
+## Fixed-day evaluation (corrected), both states
+
+`eval_fixed_days.py` runs each policy's best checkpoint (deterministic) and a do-nothing baseline (ls=1, dc=1, bat=2) on the **same 10 start (day, hour) pairs**. It builds a **fresh env for every episode**. That matters because the DC env sets its CRAC setpoint (`raw_curr_stpt`) only in `__init__` and never in `reset()`, so a reused env carries the setpoint from one episode (and one policy) into the next. The first run of this evaluation fell into that trap (00:05 note, now superseded). Raw results are in `results/fixed_day_eval_{ca,az}.txt` / `.csv`.
+
+| State | Policy | Reward (mean ± sd) | vs do-nothing (wins /10) | CO2 vs do-nothing | Energy (MWh) | Queue / Dropped |
+|---|---|---|---|---|---|---|
+| CA | Do-nothing | 240.7 ± 210.7 | — | — | 1,016.2 | 0 / 0 |
+| CA | MAPPO (ep 100) | **406.0** ± 258.7 | **+165.2 (9/10)** | -8.8% | 926.8 | ~0 / 0 |
+| CA | HAPPO (ep 200) | 250.6 ± 210.5 | +9.9 (9/10) | **-9.1%** | 923.9 | 0 / 0 |
+| AZ | Do-nothing | 358.8 ± 173.1 | — | — | 972.0 | 0 / 0 |
+| AZ | MAPPO (ep 125) | 356.5 ± 176.1 | -2.3 (3/10) | **-8.9%** | 885.4 | 0 / 0 |
+| AZ | HAPPO (ep 350) | 356.5 ± 176.1 | -2.3 (3/10) | **-8.9%** | 885.4 | 0 / 0 |
+
+What the trained policies actually do (action shares from 2 fixed days, deterministic; measured before the fresh-env fix, so treat them as indicative):
+
+| | Load shifting | DC cooling | Battery |
+|---|---|---|---|
+| CA MAPPO | 99.9% do-nothing | 98.4% hold, 1.6% move | 100% action 1 |
+| CA HAPPO | 100% do-nothing | 100% action 0 | 100% idle (2) |
+| AZ MAPPO | 100% do-nothing | 100% action 0 | 100% action 1 |
+| AZ HAPPO | 100% do-nothing | 100% action 0 | 98.6% action 1 |
+
+### Conclusions (one seed per algorithm and state, so treat them as indicative)
+1. **Every trained policy cuts CO2 by ~9% against doing nothing, on every one of the 10 days in both states, with no backlog and no dropped tasks.** This is the real, robust result of the project.
+2. **The saving comes almost entirely from the DC cooling agent moving the CRAC setpoint to a better fixed value and holding it there.** The deterministic policies are close to constant: the load-shifting agent never shifts load, and the battery agent repeats one action. The "learning to defer tasks" seen during training lives in the stochastic training policy and in the over-deferral phases. The final greedy policies have learned not to defer.
+3. **MAPPO vs HAPPO is a tie on carbon** in both states: -8.8% vs -9.1% in CA, and -8.9% for both in AZ. In Arizona the two best checkpoints behave identically, with the same reward to 0.1 on every day and CO2 within 0.02%.
+4. **The reward differences come from the battery, not from carbon.** CA MAPPO's battery choice earns +165 reward over do-nothing (9/10 days) for the same CO2 as HAPPO. This shows again that the episode reward is a poor proxy for the project's goal: a policy can gain 165 reward points without cutting more carbon. Report CO2 and energy, not reward.
+5. **During training, HAPPO was more stable than MAPPO in both states.** Its late drift toward over-deferral started later and was much smaller (AZ: 43k vs 544k queued at the end; CA: 194k vs 670k), so HAPPO's final weights are usable while MAPPO's are not. That is a genuine practical advantage of sequential updates. It does not, however, give HAPPO a better best policy.
+6. **Location doesn't change the picture.** Arizona's absolute CO2 is ~2.2× California's because of its dirtier grid, but the relative saving (~9%) and the algorithm ranking are the same. The higher Arizona eval rewards seen during training were start-day noise plus the setpoint carry-over, not better learning.
+7. **Caveats.** These results use one seed each and one month (July). The in-training eval rewards were also produced in long-lived envs, so they carry the same setpoint effect and should not be compared with the fixed-day numbers. The action shares come from 2 days. A stronger claim would need 2–3 seeds, and a reward that measures absolute energy (not energy z-scored against its own history) would probably give the load-shifting and battery agents something real to learn.

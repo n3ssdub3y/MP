@@ -13,6 +13,9 @@ Usage:
                happo=results/sustaindc/az/happo/happo_2M_az/seed-... \
         --out results/fixed_day_eval_az.csv
 
+Each episode uses a freshly built env, because the DC env keeps its CRAC setpoint
+across reset().
+
 The `models/` folder of each run holds the best checkpoint (HARL saves only when the
 eval reward improves).
 """
@@ -62,6 +65,21 @@ def load_actors(run_dir, env):
     return actors, rnn_n, rnn_h
 
 
+def carbon_rule_actions(env, lo=40, hi=60, half_window=48):
+    """Hand-written carbon-aware baseline. Cooling: always DC action 0 (the best fixed
+    setpoint action). Load shifting + battery: compare current grid CI with the
+    surrounding +/-12 h (48 steps); in the top (100-hi)% defer work and discharge the
+    battery, in the bottom lo% run queued work and charge, otherwise do nothing / idle."""
+    cm = env.env.unwrapped.env.ci_m
+    t, cs = cm.time_step, cm.carbon_smooth
+    win, cur = cs[max(0, t - half_window):t + half_window], cs[t]
+    if cur >= np.percentile(win, hi):
+        return np.array([0, 0, 1])   # defer, setpoint action 0, discharge
+    if cur <= np.percentile(win, lo):
+        return np.array([2, 0, 0])   # process queue, setpoint action 0, charge
+    return np.array([1, 0, 2])       # do nothing, setpoint action 0, idle
+
+
 def run_episode(env, start_seed, actors=None, rnn_n=1, rnn_h=16):
     reward_creator.energy_history.clear()
     random.seed(start_seed)          # SustainDC.reset draws start day/hour from `random`
@@ -76,6 +94,8 @@ def run_episode(env, start_seed, actors=None, rnn_n=1, rnn_h=16):
     while True:
         if actors is None:
             acts = DO_NOTHING
+        elif actors == "carbon_rule":
+            acts = carbon_rule_actions(env)
         else:
             acts = []
             for i, a in enumerate(actors):
@@ -106,10 +126,14 @@ def run_episode(env, start_seed, actors=None, rnn_n=1, rnn_h=16):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--location", required=True)
+    p.add_argument("--month", type=int, default=None,
+                   help="0-based month (0=Jan ... 6=Jul); default: the month in the run config")
     p.add_argument("--episodes", type=int, default=10)
     p.add_argument("--seed0", type=int, default=1000)
     p.add_argument("--runs", nargs="*", default=[], help="name=run_dir pairs")
     p.add_argument("--out", default=None)
+    p.add_argument("--rule", action="store_true",
+                   help="also evaluate the hand-written carbon-aware rule baseline")
     args = p.parse_args()
 
     runs = [r.split("=", 1) for r in args.runs]
@@ -120,13 +144,22 @@ def main():
         from harl.utils.configs_tools import get_defaults_yaml_args
         _, env_args = get_defaults_yaml_args("mappo", "sustaindc")
     env_args["location"] = args.location
+    if args.month is not None:
+        env_args["month"] = args.month
     env = make_env(env_args)
 
-    policies = [("do_nothing", None)] + runs
+    policies = [("do_nothing", None)] + ([("carbon_rule", "carbon_rule")] if args.rule else []) + runs
     rows = []
     for name, run_dir in policies:
-        actors, rn, rh = (None, 1, 16) if run_dir is None else load_actors(run_dir, env)
+        if run_dir is None or run_dir == "carbon_rule":
+            actors, rn, rh = run_dir, 1, 16
+        else:
+            actors, rn, rh = load_actors(run_dir, env)
         for k in range(args.episodes):
+            # Fresh env every episode: the DC env keeps its CRAC setpoint across reset()
+            # (raw_curr_stpt is only set in __init__), so reusing an env leaks one
+            # policy's setpoint into the next episode/policy.
+            env = make_env(env_args)
             r = run_episode(env, args.seed0 + k, actors, rn, rh)
             r.update(policy=name, location=args.location, episode=k)
             rows.append(r)

@@ -71,6 +71,13 @@ class EnvConfig(dict):
         'dc_reward': 'default_dc_reward',
         'bat_reward': 'default_bat_reward',
 
+        # Settings for the co2_* reward methods. co2_ref = do-nothing CO2 per step
+        # (None -> per-location default from CO2_REF_BY_LOCATION).
+        'co2_ref': None,
+        'co2_reward_scale': 5.0,
+        # Weight of the arbitrage term in the shaped_* rewards.
+        'arb_reward_scale': 10.0,
+
         # Evaluation flag that is required by the load-shifting environment
         # To be set only during offline evaluation
         'evaluation': False,
@@ -116,6 +123,16 @@ class SustainDC(gym.Env):
         self.collab_reward = (1 - self.indv_reward) / 2
         
         self.flexible_load = env_config['flexible_load']
+
+        # Fixed CO2 reference for the co2_* rewards: mean do-nothing CO2 per 15-min step
+        # in July, measured with eval_fixed_days.py (10 fixed days, fresh env).
+        CO2_REF_BY_LOCATION = {'ca': 89605.3, 'az': 198483.0}
+        self.co2_ref = env_config.get('co2_ref') or CO2_REF_BY_LOCATION.get(self.location.lower()[:2])
+        self.co2_reward_scale = env_config.get('co2_reward_scale', 5.0)
+        self.arb_reward_scale = env_config.get('arb_reward_scale', 10.0)
+        uses_co2 = any(str(env_config.get(k, '')).startswith(('co2_', 'shaped_')) for k in ('ls_reward', 'dc_reward', 'bat_reward'))
+        if uses_co2 and not self.co2_ref:
+            raise ValueError(f"co2_* rewards need co2_ref; no default for location '{self.location}'")
 
         self.datacenter_capacity_mw = env_config['datacenter_capacity_mw']
         self.dc_config_file = env_config['dc_config_file']
@@ -679,8 +696,18 @@ class SustainDC(gym.Env):
             **self.bat_info, **self.ls_info, **self.dc_info,
             "outside_temp": temp, "day": day, "hour": hour,
             "norm_CI": ci_i_future[0], "forecast_CI": ci_i_future,
-            "isterminal": terminal
+            "isterminal": terminal,
+            "co2_ref": self.co2_ref, "co2_reward_scale": self.co2_reward_scale,
+            "arb_reward_scale": self.arb_reward_scale, "ci_dev": self._ci_deviation(),
         }
+
+    def _ci_deviation(self, half_window=48):
+        """Relative deviation of the current grid CI from its mean over the surrounding
+        +/-12 h (48 steps of 15 min), used by the shaped_* rewards."""
+        cs, t = self.ci_m.carbon_smooth, self.ci_m.time_step
+        window = cs[max(0, t - half_window):t + half_window]
+        mean = float(np.mean(window)) if len(window) else float(cs[t])
+        return float((cs[t] - mean) / mean) if mean > 0 else 0.0
 
 
     def _update_reward_and_termination(self, rew, terminateds, truncateds):

@@ -15,3 +15,10 @@ month: 6
 days_per_episode: 30
 partial_obs: True
 nonoverlapping_shared_obs_space: True
+# CO2 reward settings (used only by co2_* reward methods)
+co2_ref: null
+co2_reward_scale: 5.0
+arb_reward_scale: 10.0
+# Critic state type: EP = one shared critic trained on agent 0 (load-shifting) reward only;
+# FP = per-agent value targets, so each agent learns from its own reward.
+state_type: EP

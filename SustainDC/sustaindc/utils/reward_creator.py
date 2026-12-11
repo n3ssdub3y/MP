@@ -317,9 +317,125 @@ def water_usage_efficiency_reward(params: dict) -> float:
     
     return reward
 
+# ---------------------------------------------------------------------------
+# CO2-based rewards (absolute footprint against a FIXED per-location reference).
+# The default rewards z-score energy against its own recent history, so a steady
+# reduction (or a shift of energy into low-carbon hours) is largely invisible to
+# them. These score the CO2 actually emitted this step instead.
+#   co2_term = -scale * (CO2_step / co2_ref - 1)
+# co2_ref = mean do-nothing CO2 per step for the location, so the term is ~0 for
+# doing nothing and positive when emitting less.
+# ---------------------------------------------------------------------------
+def _co2_term(params: dict) -> float:
+    return -params['co2_reward_scale'] * (params['bat_CO2_footprint'] / params['co2_ref'] - 1.0)
+
+
+def co2_ls_reward(params: dict) -> float:
+    """CO2 term plus the default overdue / task-age penalties, so the load-shifting
+    agent can't cut CO2 by simply never running deferred work."""
+    tasks_overdue_penalty = -0.3 * np.sqrt(params['ls_overdue_penalty']) + 0.3
+    tasks_age_penalty = -0.1 * params['ls_oldest_task_age']
+    return float(np.clip(_co2_term(params) + tasks_overdue_penalty + tasks_age_penalty, -10, 10))
+
+
+def co2_dc_reward(params: dict) -> float:
+    """CO2 term for the cooling (HVAC setpoint) agent."""
+    return float(np.clip(_co2_term(params), -10, 10))
+
+
+def co2_bat_reward(params: dict) -> float:
+    """CO2 term for the battery agent."""
+    return float(np.clip(_co2_term(params), -10, 10))
+
+
+# ---------------------------------------------------------------------------
+# Shaped "arbitrage" rewards for the battery and load-shifting agents.
+# The CO2 of moving energy E from hour a to hour b is  E*(CI_b - CI_a)
+#   = E*(CI_b - CI_mean) - E*(CI_a - CI_mean).
+# So each step can be credited immediately with  -(CI_now - CI_mean)/CI_mean * dE,
+# where CI_mean is the mean over the surrounding +/-12 h ('ci_dev' in params). This
+# pays the battery the moment it charges in a low-carbon hour (instead of hours
+# later when it discharges), which the plain CO2 reward could not teach.
+# ---------------------------------------------------------------------------
+def shaped_bat_reward(params: dict) -> float:
+    """Arbitrage credit for battery energy moved, plus the team CO2 signal with the
+    battery's own immediate charge/discharge effect removed (so charging at a good
+    time is not punished on the spot)."""
+    e_with = params['bat_total_energy_with_battery_KWh']
+    e_without = params['bat_total_energy_without_battery_KWh']
+    d_e = (e_with - e_without) / max(e_without, 1e-6)          # + charging, - discharging
+    arb = -params['ci_dev'] * d_e
+    co2_no_bat = params['bat_CO2_footprint'] * e_without / max(e_with, 1e-6)
+    team = -params['co2_reward_scale'] * (co2_no_bat / params['co2_ref'] - 1.0)
+    return float(np.clip(team + params['arb_reward_scale'] * arb, -10, 10))
+
+
+def shaped_ls_reward(params: dict) -> float:
+    """Arbitrage credit for workload shifted (defer in high-carbon hours, run the queue
+    in low-carbon hours) plus the default overdue / task-age penalties. No raw CO2
+    term, so deferring is not rewarded just for lowering CO2 right now."""
+    shift = params['ls_shifted_workload'] - params['ls_original_workload']  # + running queue, - deferring
+    arb = -params['ci_dev'] * shift
+    tasks_overdue_penalty = -0.3 * np.sqrt(params['ls_overdue_penalty']) + 0.3
+    tasks_age_penalty = -0.1 * params['ls_oldest_task_age']
+    return float(np.clip(params['arb_reward_scale'] * arb + tasks_overdue_penalty + tasks_age_penalty, -10, 10))
+
+
+# ---------------------------------------------------------------------------
+# v2 shaped rewards. Fixes found in the first shaped run (training_progress_log_shaped.md):
+#  * cooling agent lost the efficient setpoint because its CO2 signal also carried
+#    the battery's charge/discharge -> score it on CO2 WITHOUT the battery;
+#  * load shifter hoarded because it was paid the moment it deferred -> pay only
+#    when queued work is RUN (in a low-carbon hour), and charge for queue size;
+#  * battery cycling was free -> charge a round-trip-loss cost per unit moved.
+# Use with individual_reward_weight 1.0 so each agent's credit stays its own.
+# ---------------------------------------------------------------------------
+def _co2_no_battery(params: dict) -> float:
+    e_with = params['bat_total_energy_with_battery_KWh']
+    e_without = params['bat_total_energy_without_battery_KWh']
+    return params['bat_CO2_footprint'] * e_without / max(e_with, 1e-6)
+
+
+def shaped2_dc_reward(params: dict) -> float:
+    """CO2 of the data centre's own consumption (battery effect removed)."""
+    return float(np.clip(-params['co2_reward_scale'] * (_co2_no_battery(params) / params['co2_ref'] - 1.0), -10, 10))
+
+
+def shaped2_bat_reward(params: dict) -> float:
+    """Arbitrage credit for battery energy moved minus a round-trip-loss cost."""
+    e_with = params['bat_total_energy_with_battery_KWh']
+    e_without = params['bat_total_energy_without_battery_KWh']
+    d_e = (e_with - e_without) / max(e_without, 1e-6)          # + charging, - discharging
+    arb = -params['ci_dev'] * d_e - params.get('bat_loss_coef', 0.05) * abs(d_e)
+    return float(np.clip(params['arb_reward_scale'] * arb, -10, 10))
+
+
+def shaped2_ls_reward(params: dict) -> float:
+    """Credit only when deferred work is run (shift > 0): positive in low-carbon hours,
+    negative in high-carbon hours. Deferring earns nothing by itself and the queue
+    size is penalised, plus the default overdue / task-age penalties."""
+    shift = params['ls_shifted_workload'] - params['ls_original_workload']
+    # Weight 3x the battery's: the per-step workload moved is small (~5%), and with
+    # 1x the age/overdue penalties outweighed the gain so shifting never paid
+    # (measured: rule +0.016/step arb vs -0.082 penalties; with 3x the rule nets +0.077).
+    arb = 3.0 * -params['ci_dev'] * max(shift, 0.0)
+    queue_penalty = -0.05 * params['ls_norm_tasks_in_queue']
+    tasks_overdue_penalty = -0.3 * np.sqrt(params['ls_overdue_penalty']) + 0.3
+    tasks_age_penalty = -0.1 * params['ls_oldest_task_age']
+    return float(np.clip(params['arb_reward_scale'] * arb + queue_penalty + tasks_overdue_penalty + tasks_age_penalty, -10, 10))
+
+
 # Other reward methods can be added here.
 
 REWARD_METHOD_MAP = {
+    'shaped2_dc_reward': shaped2_dc_reward,
+    'shaped2_bat_reward': shaped2_bat_reward,
+    'shaped2_ls_reward': shaped2_ls_reward,
+    'shaped_bat_reward': shaped_bat_reward,
+    'shaped_ls_reward': shaped_ls_reward,
+    'co2_ls_reward': co2_ls_reward,
+    'co2_dc_reward': co2_dc_reward,
+    'co2_bat_reward': co2_bat_reward,
     'default_dc_reward' : default_dc_reward,
     'default_bat_reward': default_bat_reward,
     'default_ls_reward' : default_ls_reward,
